@@ -2,6 +2,7 @@ import re
 import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
+import sympy as sp
 
 st.set_page_config(page_title="Métodos Numéricos", layout="wide")
 st.title("Calculadora de Métodos Numéricos")
@@ -74,6 +75,33 @@ def eval_xy(x_num, y_num, form):
         entorno_mate(x=x_num, y=y_num),
     )
 
+def obtener_derivada_x(formula_str):
+    """Intenta obtener f'(x) simbólica en LaTeX y una función evaluable."""
+    form_limpia = limpiar_formula(formula_str)
+    x_sym = sp.Symbol("x")
+    locales = {
+        "x": x_sym,
+        "sin": sp.sin,
+        "cos": sp.cos,
+        "tan": sp.tan,
+        "exp": sp.exp,
+        "sqrt": sp.sqrt,
+        "log": lambda u: sp.log(u, 10),
+        "ln": sp.log,
+        "e": sp.E,
+        "pi": sp.pi,
+    }
+    try:
+        expr_sym = sp.sympify(form_limpia, locals=locales)
+        deriv_sym = sp.diff(expr_sym, x_sym)
+        deriv_latex = sp.latex(deriv_sym)
+        deriv_fn = sp.lambdify(x_sym, deriv_sym, modules=["numpy"])
+        return deriv_latex, deriv_fn
+    except Exception:
+        # Respaldo numérico (diferencia centrada) si sympy no puede parsear algo
+        h = 1e-6
+        deriv_fn = lambda val: (eval_x(val + h, formula_str) - eval_x(val - h, formula_str)) / (2 * h)
+        return r"\text{Derivada numérica aproximada}", deriv_fn
 
 # =====================================================================
 # 1. SEL DIRECTOS
@@ -575,22 +603,25 @@ with tab_enl:
                             a = xr
                         prev_xr = xr
 
-            else:  # Newton-Raphson
+            else:  # Newton-Raphson con derivada automática
+                deriv_latex, deriv_fn = obtener_derivada_x(formula)
+                st.subheader("👨‍🏫 Desarrollo de Iteraciones: Newton-Raphson")
+                st.markdown("**Derivada calculada automáticamente:**")
+                st.latex(rf"f'(x) = {deriv_latex}")
                 st.latex(r"x_{i+1} = x_i - \frac{f(x_i)}{f'(x_i)}")
+
                 xi = x0_val
                 for k in range(int(max_iter)):
                     i = k + 1
                     f_xi = eval_x(xi, formula)
-                    df_xi = eval_x(xi, formula_deriv)
+                    df_xi = float(deriv_fn(xi))
+
                     if df_xi == 0:
-                        st.error(f"Derivada cero en x = {xi:.6f}.")
+                        st.error(f"La derivada se hace cero en x = {xi:.6f}.")
                         break
+
                     xi_next = xi - f_xi / df_xi
-                    ea = (
-                        abs((xi_next - xi) / xi_next) * 100
-                        if xi_next != 0
-                        else 100.0
-                    )
+                    ea = abs((xi_next - xi) / xi_next) * 100 if xi_next != 0 else 100.0
 
                     st.markdown(f"### Iteración {i}")
                     st.markdown(
@@ -602,32 +633,16 @@ with tab_enl:
                     st.markdown(f"$E_a = {ea:.2f}\\%$")
 
                     margen = max(abs(xi_next - xi) * 2.5, 2.5)
-                    xp = np.linspace(
-                        min(xi, xi_next) - margen,
-                        max(xi, xi_next) + margen,
-                        300,
-                    )
+                    xp = np.linspace(min(xi, xi_next) - margen, max(xi, xi_next) + margen, 300)
                     yp = [eval_x(pt, formula) for pt in xp]
                     yt = [df_xi * (pt - xi) + f_xi for pt in xp]
 
                     fig = go.Figure()
                     fig.add_trace(
-                        go.Scatter(
-                            x=xp,
-                            y=yp,
-                            mode="lines",
-                            name="f(x)",
-                            line=dict(color="#4A90E2", width=2.5),
-                        )
+                        go.Scatter(x=xp, y=yp, mode="lines", name="f(x)", line=dict(color="#4A90E2", width=2.5))
                     )
                     fig.add_trace(
-                        go.Scatter(
-                            x=xp,
-                            y=yt,
-                            mode="lines",
-                            name="Tangente",
-                            line=dict(color="#e74c3c", dash="dash"),
-                        )
+                        go.Scatter(x=xp, y=yt, mode="lines", name="Tangente", line=dict(color="#e74c3c", dash="dash"))
                     )
                     fig.add_hline(y=0, line_color="gray", line_width=1)
                     fig.add_trace(
@@ -646,9 +661,7 @@ with tab_enl:
                         margin=dict(l=20, r=20, t=25, b=20),
                         dragmode="zoom",
                     )
-                    st.plotly_chart(
-                        fig, use_container_width=True, key=f"enl_nr_{i}"
-                    )
+                    st.plotly_chart(fig, use_container_width=True, key=f"enl_nr_{i}")
                     st.divider()
 
                     if ea <= tol_raiz or abs(f_xi) < 1e-9:
@@ -664,6 +677,37 @@ with tab_enl:
 # =====================================================================
 # 4. SENL — SISTEMAS DE ECUACIONES NO LINEALES (NEWTON-RAPHSON 2x2)
 # =====================================================================
+def parcial_auto(x_val, y_val, expr, var):
+    """Calcula la derivada parcial respecto a 'x' o 'y' automáticamente."""
+    form_limpia = limpiar_formula(expr)
+    x_sym, y_sym = sp.symbols("x y")
+    target_sym = x_sym if var == "x" else y_sym
+    locales = {
+        "x": x_sym,
+        "y": y_sym,
+        "sin": sp.sin,
+        "cos": sp.cos,
+        "tan": sp.tan,
+        "exp": sp.exp,
+        "sqrt": sp.sqrt,
+        "log": lambda u: sp.log(u, 10),
+        "ln": sp.log,
+        "abs": sp.Abs,
+        "e": sp.E,
+        "pi": sp.pi,
+    }
+    try:
+        fn_sym = sp.sympify(form_limpia, locals=locales)
+        df_sym = sp.diff(fn_sym, target_sym)
+        df_fn = sp.lambdify((x_sym, y_sym), df_sym, modules=["numpy"])
+        return float(df_fn(x_val, y_val))
+    except Exception:
+        h = 1e-6
+        if var == "x":
+            return (eval_xy(x_val + h, y_val, expr) - eval_xy(x_val - h, y_val, expr)) / (2 * h)
+        return (eval_xy(x_val, y_val + h, expr) - eval_xy(x_val, y_val - h, expr)) / (2 * h)
+
+
 with tab_senl:
     st.header("SENL — Sistemas de Ecuaciones No Lineales (2×2)")
 
@@ -673,7 +717,7 @@ with tab_senl:
         horizontal=True,
     )
     st.info(
-        "Resuelve $f_1(x, y) = 0$ y $f_2(x, y) = 0$ simultáneamente usando la matriz Jacobiana $J(x, y)$."
+        "Resuelve $f_1(x, y) = 0$ y $f_2(x, y) = 0$ simultáneamente. Las derivadas parciales de la Jacobiana $J(x, y)$ se calculan automáticamente."
     )
     st.latex(
         r"\begin{bmatrix} x_{k+1} \\ y_{k+1} \end{bmatrix} = \begin{bmatrix} x_k \\ y_k \end{bmatrix} - J(x_k, y_k)^{-1} \begin{bmatrix} f_1(x_k, y_k) \\ f_2(x_k, y_k) \end{bmatrix}"
@@ -681,39 +725,19 @@ with tab_senl:
 
     c_f1, c_f2 = st.columns(2)
     f1_expr = c_f1.text_input(
-        "Ecuación f1(x, y) = 0:", value="x^2 + y^2 - 10"
+        "Ecuación f1(x, y) = 0:", value="x^2 + y^2 - 10", key="senl_f1"
     )
-    f2_expr = c_f2.text_input("Ecuación f2(x, y) = 0:", value="x - y - 2")
-
-    st.caption(
-        "Opcional: escribe las derivadas parciales. Si las dejas en `auto`, se aproximan numéricamente."
+    f2_expr = c_f2.text_input(
+        "Ecuación f2(x, y) = 0:", value="x - y - 2", key="senl_f2"
     )
-    d1, d2, d3, d4 = st.columns(4)
-    df1_dx_expr = d1.text_input("∂f1/∂x:", value="auto")
-    df1_dy_expr = d2.text_input("∂f1/∂y:", value="auto")
-    df2_dx_expr = d3.text_input("∂f2/∂x:", value="auto")
-    df2_dy_expr = d4.text_input("∂f2/∂y:", value="auto")
 
     p1, p2, p3, p4 = st.columns(4)
-    x0_senl = p1.number_input("x0 inicial:", value=2.0, format="%.4f")
-    y0_senl = p2.number_input("y0 inicial:", value=1.0, format="%.4f")
-    tol_senl = p3.number_input("Tolerancia %:", value=0.01, format="%.4f")
-    max_senl = p4.number_input("Máx Iteraciones:", value=10, step=1)
+    x0_senl = p1.number_input("x0 inicial:", value=2.0, format="%.4f", key="senl_x0")
+    y0_senl = p2.number_input("y0 inicial:", value=1.0, format="%.4f", key="senl_y0")
+    tol_senl = p3.number_input("Tolerancia %:", value=0.01, format="%.4f", key="senl_tol")
+    max_senl = p4.number_input("Máx Iteraciones:", value=10, step=1, key="senl_max")
 
-    def parcial(x_val, y_val, expr, fn_target, var_idx, h=1e-6):
-        if expr.strip().lower() != "auto" and expr.strip() != "":
-            return eval_xy(x_val, y_val, expr)
-        if var_idx == "x":
-            return (
-                eval_xy(x_val + h, y_val, fn_target)
-                - eval_xy(x_val - h, y_val, fn_target)
-            ) / (2 * h)
-        return (
-            eval_xy(x_val, y_val + h, fn_target)
-            - eval_xy(x_val, y_val - h, fn_target)
-        ) / (2 * h)
-
-    if st.button("Resolver SENL"):
+    if st.button("Resolver SENL", key="btn_senl"):
         try:
             xk, yk = float(x0_senl), float(y0_senl)
             tray_x, tray_y = [xk], [yk]
@@ -722,10 +746,10 @@ with tab_senl:
                 v1 = eval_xy(xk, yk, f1_expr)
                 v2 = eval_xy(xk, yk, f2_expr)
 
-                j11 = parcial(xk, yk, df1_dx_expr, f1_expr, "x")
-                j12 = parcial(xk, yk, df1_dy_expr, f1_expr, "y")
-                j21 = parcial(xk, yk, df2_dx_expr, f2_expr, "x")
-                j22 = parcial(xk, yk, df2_dy_expr, f2_expr, "y")
+                j11 = parcial_auto(xk, yk, f1_expr, "x")
+                j12 = parcial_auto(xk, yk, f1_expr, "y")
+                j21 = parcial_auto(xk, yk, f2_expr, "x")
+                j22 = parcial_auto(xk, yk, f2_expr, "y")
 
                 J = np.array([[j11, j12], [j21, j22]], dtype=float)
                 F_vec = np.array([v1, v2], dtype=float)
@@ -744,10 +768,10 @@ with tab_senl:
 
                 st.markdown(f"### Iteración {k+1}")
                 st.latex(
-                    f"J({xk:.4f}, {yk:.4f}) = {matrix_to_latex(J)} \quad ; \quad F({xk:.4f}, {yk:.4f}) = {matrix_to_latex(F_vec)}"
+                    f"J({xk:.4f}, {yk:.4f}) = {matrix_to_latex(J)} \\quad ; \\quad F({xk:.4f}, {yk:.4f}) = {matrix_to_latex(F_vec)}"
                 )
                 st.latex(
-                    f"\\begin{{bmatrix}} x_{{{k+1}}} \\\\ y_{{{k+1}}} \\end{{bmatrix}} = \\begin{{bmatrix}} {xk:.4f} \\\\ {yk:.4f} \\end{{bmatrix}} - \\begin{{bmatrix}} {delta[0]:.4f} \\\\ {delta[1]:.4f} \\end{{bmatrix}} = \\begin{{bmatrix}} \mathbf{{{x_next:.4f}}} \\\\ \mathbf{{{y_next:.4f}}} \\end{{bmatrix}}"
+                    f"\\begin{{bmatrix}} x_{{{k+1}}} \\\\ y_{{{k+1}}} \\end{{bmatrix}} = \\begin{{bmatrix}} {xk:.4f} \\\\ {yk:.4f} \\end{{bmatrix}} - \\begin{{bmatrix}} {delta[0]:.4f} \\\\ {delta[1]:.4f} \\end{{bmatrix}} = \\begin{{bmatrix}} \\mathbf{{{x_next:.4f}}} \\\\ \\mathbf{{{y_next:.4f}}} \\end{{bmatrix}}"
                 )
                 st.caption(f"Error relativo máximo: {err_max:.4f}%")
                 st.divider()

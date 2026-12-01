@@ -806,13 +806,13 @@ with tab_edo:
     edo_expr = st.text_input("dy/dx = f(x, y):", value="x + y")
 
     e1, e2, e3, e4 = st.columns(4)
-    x0_edo = e1.number_input("x0 inicial:", value=0.0, format="%.4f")
-    y0_edo = e2.number_input("y0 inicial:", value=1.0, format="%.4f")
+    x0_edo = e1.number_input("x0 inicial:", value=0.0, format="%.4f", key="edo_x0")
+    y0_edo = e2.number_input("y0 inicial:", value=1.0, format="%.4f", key="edo_y0")
     h_edo = e3.number_input(
-        "Tamaño de paso h:", value=0.2, min_value=0.0001, format="%.4f"
+        "Tamaño de paso h:", value=0.2, min_value=0.0001, format="%.4f", key="edo_h"
     )
     pasos_edo = e4.number_input(
-        "Número de pasos:", min_value=1, max_value=100, value=5, step=1
+        "Número de pasos:", min_value=1, max_value=100, value=5, step=1, key="edo_pasos"
     )
 
     if st.button("Resolver EDO"):

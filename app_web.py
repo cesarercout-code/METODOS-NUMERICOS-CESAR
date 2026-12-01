@@ -448,9 +448,8 @@ with tab_enl:
             "Máx Iteraciones:", value=5, step=1, key="enl_max1"
         )
     else:
-        formula_deriv = st.text_input("Derivada f'(x):", value="2x", key="enl_df")
         c1, c2, c3 = st.columns(3)
-        x0_val = c1.number_input("Valor inicial x0:", value=3.0, format="%.4f")
+        x0_val = c1.number_input("Valor inicial x0:", value=0.0, format="%.4f", key="enl_x0")
         tol_raiz = c2.number_input(
             "Tolerancia % (E_s):", value=1.0, format="%.4f", key="enl_tol2"
         )
@@ -613,7 +612,7 @@ with tab_enl:
                 xi = x0_val
                 for k in range(int(max_iter)):
                     i = k + 1
-                    f_xi = eval_x(xi, formula)
+                    f_xi = float(eval_x(xi, formula))
                     df_xi = float(deriv_fn(xi))
 
                     if df_xi == 0:
@@ -634,7 +633,7 @@ with tab_enl:
 
                     margen = max(abs(xi_next - xi) * 2.5, 2.5)
                     xp = np.linspace(min(xi, xi_next) - margen, max(xi, xi_next) + margen, 300)
-                    yp = [eval_x(pt, formula) for pt in xp]
+                    yp = [float(eval_x(pt, formula)) for pt in xp]
                     yt = [df_xi * (pt - xi) + f_xi for pt in xp]
 
                     fig = go.Figure()
@@ -664,7 +663,7 @@ with tab_enl:
                     st.plotly_chart(fig, use_container_width=True, key=f"enl_nr_{i}")
                     st.divider()
 
-                    if ea <= tol_raiz or abs(f_xi) < 1e-9:
+                    if (ea <= tol_raiz and i > 1) or abs(f_xi) < 1e-9:
                         st.success(
                             f"🎉 Raíz aproximada en x = {xi_next:.6f} (E_a = {ea:.2f}%)"
                         )
